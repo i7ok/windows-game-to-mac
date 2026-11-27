@@ -103,6 +103,12 @@ dlloverrides, shims; `payload/`; `game/`), installed with `WindowsSteam-Mac/add-
   only that prefix's processes, so other Wine sessions of the user survive.
 - Close a running game gracefully from outside: post WM_CLOSE to its window
   (`scripts/win32/wclose.exe <hwnd>`; get the hwnd with `wtool list`). The watcher then shuts Steam down.
+- The after-game shutdown must wait while another game's launch is pending, not only while another
+  game runs. A launch that needs an update sits in `DownloadingDepots` (console_log `GameAction
+  [AppID N, …]`), and Steam doesn't download while any game runs. On 2026-11-27 a second game's
+  watcher closed Steam the moment that game ended and the queued launch was lost: check the other
+  watchers' lock files. With `-silent` nothing shows during such an update, so tell the user (a
+  notification after ~15 s in `DownloadingDepots`).
 
 ## A hung Steam UI thread (ignores -shutdown, the window won't come back)
 How a second `steam.exe <args>` reaches the running client (read from steam.exe): it opens the event
@@ -141,6 +147,14 @@ all need that thread; if it hangs, every one of them silently does nothing.
   dir with a pid). On yes, check the value once more (only slow on a busy Mac? then leave it), back
   up the login files (keep the 3 newest), `wineserver -k`, clean the registry, and start Steam again
   for show and launch. A forced close also closes running games: say so in the dialog.
+- A Steam that is closing takes no commands either, and its exit can take minutes: the Auto-Cloud
+  upload of the last game's saves comes first. Telling it apart from a hang is a must. On 2026-11-27 a
+  game clicked 16 s after the after-game `-shutdown` got the hang dialog, and the forced close cut the
+  cloud upload (the next Steam: "Need to upload file …"). Signs of a closing Steam: a marker the
+  launcher writes with every `-shutdown`, or `LogOff()` as the last session event in
+  `logs/connection_log.txt` (Exit in Steam's menu; a new session starts with `Client version:`, a
+  logon ends with `RecvMsgClientLogOnResponse() : processing complete`). Then wait for steam.exe to
+  go (up to 3 min) and start Steam again with the game.
 - Testing it without a real hang: `scripts/win32/steamui.exe suspend` freezes the client's UI thread
   (the owner of its `vguiPopupWindow`s) on a real Steam started `-silent` (no window): detected in
   21 s; `steamui.exe resume` then let Steam run the pending `-shutdown` and log off cleanly. For the

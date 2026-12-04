@@ -44,6 +44,9 @@ them, build them from `reference/app-bundle.md` and `reference/steam-in-wine.md`
   verified and what is only expected.
 - Delete only to the Trash. Keep the user's settings files; mark temporary debug lines in them and
   remove them afterwards.
+- Copy the user's saves aside before the first launch on the Mac: Steam Cloud puts them into the prefix
+  at install time, and a newer game version may migrate or delete old ones at its first start (Against
+  the Storm deleted an unfinished settlement from an older version once the player closed its popup).
 
 ## Workflow
 

@@ -6,7 +6,11 @@
 - Pass `-force-d3d11` (DXMT is D3D11-only). Unity 6 also probes D3D12 (`d3d12: failed to create D3D12
   device` is harmless).
 - `Player.log`: `prefix/drive_c/users/<user>/AppData/LocalLow/<Company>/<Product>/Player.log` (user is
-  `crossover` on WineCX). Keep the PC's `Player.log` in the kit as the reference for a healthy run.
+  `crossover` on WineCX). Keep the PC's `Player.log` in the kit as the reference for a healthy run. A game
+  whose Steam Auto-Cloud mirrors that whole folder brings the PC's log down with the saves, and Unity
+  renames it to `Player-prev.log` at the first start on the Mac (Against the Storm).
+- Unity 2021 and older have no mouse-in-pointer mode: ngfix logs `patch EnableMouseInPointer: missing`,
+  and its other parts (window, ⌘Q, audio) still apply.
 - Videos (`VideoClip`, `.mp4`) go through Media Foundation → winegstreamer → GStreamer.framework.
   A black screen after the logos with `WindowsVideoMedia error` in the log means GStreamer is missing.
 - Window size: with `RetinaMode=n` the window is sized in points (e.g. 1440×842 client on a 1440×900

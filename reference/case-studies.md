@@ -132,6 +132,19 @@ only gives the work-area window and ⌘Q, plus the fixes below.
 | Sound crackles | FMOD asks WASAPI for 40 ms and refills up to 190 ms late under Rosetta | ngfix: shared-mode buffer at least 200 ms (3 dropouts in 13.5 h, at loads) |
 | A test Alt+Enter switched another game (Northgard, open at the same time) to windowed mode; it saved that at exit | the helper took the first `UnityWndClass` window | helpers find a window through its process (`altenter.exe EXE`); the other game's `Screenmanager` prefs set back |
 
+## Against the Storm: works (kit: `~/Macdows/AgainstTheStorm-Mac`)
+Eremite Games, Unity 2021.3.45 **Mono** (`Assembly-CSharp.dll`, no GameAssembly.dll), URP, D3D11 on DXMT,
+Steamworks.NET + Auto-Cloud saves, no DRM or anti-cheat; the GOG Galaxy SDK and Microsoft GDK libraries ship
+in the Steam build unused. A thin game app of the shared Windows Steam, the ngfix template unchanged
+(work-area window, ⌘Q, 200 ms audio buffer).
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| (triage) ngfix.log: `patch EnableMouseInPointer: missing`, `patch IsMouseInPointerEnabled: missing` | Unity 2021 has no mouse-in-pointer mode; its Input System takes legacy mouse messages and raw input as they are | none: expected; the window, cursor, display and audio patches are `ok` |
+| (triage) the game draws its own cursor picture | `Cursor.SetCursor` makes a hardware cursor (ngfix: `SetCursor(…): custom 32x32`), which macOS draws | none; no one-cursor mode needed |
+| First start: `Game version incompatible!`, and the game deletes the unfinished settlement once the player closes its popup | the PC's cloud saves were from 1.9.8, the game is 1.11.5: the game's own update policy (meta progress migrated) | nothing to fix on the Mac; copy the saves aside before the first launch (Steam puts the cloud files into the prefix at install time). Here the copy came a second too late for `Save.save` |
+| After the first start `Player-prev.log` is the PC's log | Auto-Cloud mirrors the whole LocalLow folder, `Player.log` included; Unity renames it at start | a free reference log of a healthy run (GPU, game version, the normal `[Loading][E] … failed to load!` noise) |
+
 ## MY CAT SCATTERED GAMES: Tidy Videogame Supermarket: works (kit: `~/Macdows/MyCatScatteredGames-Mac`)
 ODIUS / Loopr Partners, Unreal Engine 5.7 (2025), 64-bit, first-person shop tidying with web mini-games
 (CEF); Steamworks + Auto-Cloud saves, no DRM or anti-cheat. A thin game app of the shared Windows Steam,

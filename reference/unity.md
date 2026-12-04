@@ -88,14 +88,16 @@ Traps found on the way:
 With the work-area window, anything Unity renders below the window's size is stretched over it. The
 check: ngfix.log lines `window x,y WxH (flags …) -> work area` with a size smaller than the work area, and
 Unity's PlayerPrefs at exit (`Screenmanager Resolution Width/Height`, `Screenmanager Fullscreen mode`: 1 =
-FullScreenWindow, 3 = windowed). PlayerPrefs live in `HKCU\Software\<company>\<product>` (the two lines of
+FullScreenWindow, 3 = windowed). Those are the state at exit only: after a Warhammer Survivors run that went
+windowed at 640x400 they read FullScreenWindow 1440x870. PlayerPrefs live in `HKCU\Software\<company>\<product>` (the two lines of
 `<Game>_Data/app.info`) as REG_DWORD `<key>_h<hash>`, hash = djb2 with xor over the UTF-8 key
 (`h = 5381; h = (h * 33) ^ byte`). ngfix's option 5 writes the work area's size there at every start,
 before Unity reads them:
 - Unity's windowed size (`Screenmanager Resolution Window Width/Height`), always. `Screen.fullScreen =
   false` and Alt+Enter switch to windowed mode at a size of Unity's choosing: the saved windowed size, or
   the PlayerSettings default (640x400 in Warhammer Survivors); Northgard, with nothing saved, went to
-  1280x800 on a 1440x870 work area. With the work area written, Alt+Enter kept 1440x870.
+  1280x800 on a 1440x870 work area. With the work area written, Alt+Enter kept 1440x870, and the
+  player's next run stayed sharp.
 - The game's own saved size (`-DSAVED_RESOLUTION_X/_Y`), for a game script that calls
   `Screen.SetResolution` from its own PlayerPrefs at every start (Warhammer Survivors' `SetupGraphics`:
   `VS_SavedResolutionX/Y`, else `Screen.currentResolution`, which stayed 640x400 under Wine). Unity's

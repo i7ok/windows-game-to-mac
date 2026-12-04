@@ -16,6 +16,7 @@ Windows Steam in the prefix. `-applaunch 4487060 -force-d3d11`, overlay off.
 | ngfix copied but never loaded | Wine loads builtin version.dll despite the app-local one | AppDefaults DllOverrides `version=native,builtin` for the game exe |
 | ⌘Q does nothing | CX maps Command → Alt; Wine's Quit is ⌥⌘Q | ngfix: Alt+Q (scan 0x10) → WM_CLOSE; WM_QUERYENDSESSION → WM_CLOSE (Dock → Quit) |
 | Two cursors (system + game) | reported before the input fixes; the game calls ShowCursor(0) in battle | gone after the fixes; trace+cursor showed Wine hiding the cursor |
+| The user wants only the Mac cursor (the game's battle arrow trails the mouse) | `UICursor` (IL2CPP MonoBehaviour): Awake sets `Cursor.visible = false`, a UGUI Image follows the Input System point action; menus already use user32's IDC_ARROW | ngfix one-cursor mode: ShowCursor only counts, custom cursors → arrow, `_cursorImage.enabled = false` through the IL2CPP API (FindObjectsByType) when the game hides the cursor; found with `scripts/il2cpp` |
 Healthy end state: one click → Steam logs in silently → game; ⌘Q → game saves to Steam Cloud and quits →
 watcher shuts Steam down; all processes of the prefix exit within ~30 s.
 
@@ -118,6 +119,18 @@ same WineCX tree as DXMT. Shim `dowfix` as an app-local `dbghelp.dll` (a full fo
 | A watcher reported the game running for 2 s | own `strings …/W40k.exe` matched `pgrep -if 'W40k\.exe'` | `diagnostics.md`, shell pitfalls |
 Verified by the user: a Soulstorm campaign mission (the game switches mods in-process), the look
 ("everything looks great"), ⌘Q from the real keyboard. Battle load on the M1: ~1.5 cores, GPU 45–65 %.
+
+## Warhammer Survivors: works (kit: `~/Macdows/WarhammerSurvivors-Mac`)
+Unity 6000.0.74 IL2CPP (the Vampire Survivors Unity code base), D3D11 on DXMT, Steam Cloud, on the shared
+Windows Steam. Input through Rewired and the old Input Manager: Unity never turns on pointer mode, so ngfix
+only gives the work-area window and ⌘Q, plus the fixes below.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Picture like 640x400 stretched over the window | PlayerSettings default 640x400; the game's `SetupGraphics` sets `Screen.SetResolution` from its own PlayerPrefs (`VS_SavedResolutionX/Y`) at every start, `-screen-width/-height` lose against it | ngfix writes the work area into those PlayerPrefs at start (key names from string literals, `dis.py`) |
+| After update 2.1.9 the picture drops to 640x400 when a run starts (ngfix.log: `window 400,265 640x400`) | the save from the PC has `"Fullscreen": false`; `PlayerOptions::FullScreenChanged` (a signal handler, found with `refs.py`) sets `Screen.fullScreen`; Unity goes windowed at its saved windowed size | ngfix also writes Unity's windowed size (`Screenmanager Resolution Window Width/Height`) = the work area; checked with `altenter.exe` |
+| Sound crackles | FMOD asks WASAPI for 40 ms and refills up to 190 ms late under Rosetta | ngfix: shared-mode buffer at least 200 ms (3 dropouts in 13.5 h, at loads) |
+| A test Alt+Enter switched another game (Northgard, open at the same time) to windowed mode; it saved that at exit | the helper took the first `UnityWndClass` window | helpers find a window through its process (`altenter.exe EXE`); the other game's `Screenmanager` prefs set back |
 
 ## MY CAT SCATTERED GAMES: Tidy Videogame Supermarket: works (kit: `~/Macdows/MyCatScatteredGames-Mac`)
 ODIUS / Loopr Partners, Unreal Engine 5.7 (2025), 64-bit, first-person shop tidying with web mini-games

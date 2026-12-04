@@ -28,28 +28,116 @@
  *    add them back, and every move/resize is clamped to the work area. Unity creates the window with
  *    a caption and makes it WS_POPUP later, and Wine skips WM_NCCALCSIZE when a clamped move keeps the
  *    old size; that once left the caption's frame (3 px sides, 29 px top: a gray band) inside a
- *    WS_POPUP window, so every clamp sets SWP_FRAMECHANGED.
+ *    WS_POPUP window, so every clamp sets SWP_FRAMECHANGED. Windowed mode keeps the work area's size
+ *    through Unity's saved windowed size (see 5.).
  *    NGFIX_FIT_WORKAREA=1 or =0 in the environment overrides the build's FIT_WORKAREA_DEFAULT.
+ * 4. One cursor, the Mac's (optional, SYSTEM_CURSOR_DEFAULT / NGFIX_SYSTEM_CURSOR). A game that draws
+ *    its own cursor hides the system one (Cursor.visible = false, i.e. ShowCursor(FALSE)) and draws an
+ *    arrow that follows the mouse a frame or more behind it. In this mode the Mac cursor stays: Unity's
+ *    ShowCursor only counts, and a cursor Unity sets that isn't one of Windows' standard ones (winemac
+ *    shows those as the native macOS cursors) becomes the standard arrow. If the game's arrow is a UI
+ *    Image held by an IL2CPP MonoBehaviour, name them in GAME_CURSOR_NAMESPACE/CLASS/IMAGE: whenever the
+ *    game hides the cursor, that Image of every such object is switched off through the IL2CPP API that
+ *    GameAssembly.dll exports (Object.FindObjectsByType, Behaviour.enabled = false), on the game's main
+ *    thread, and 10 s after the window appears the lookups are checked once (ngfix.log). Find the class
+ *    with scripts/il2cpp (callers.py of UnityEngine.Cursor::set_visible, then dis.py) and make sure the
+ *    game never re-enables that Image. Northgard Battlegrounds: -DGAME_CURSOR_NAMESPACE=\"Core.Scripts.UI.Cursor\"
+ *    -DGAME_CURSOR_CLASS=\"UICursor\" -DGAME_CURSOR_IMAGE=\"_cursorImage\" (it only swaps that Image's
+ *    sprite; the villager or charm being dragged are other objects and still follow the mouse).
+ *    NGFIX_SYSTEM_CURSOR=1 or =0 in the environment overrides the build's SYSTEM_CURSOR_DEFAULT.
+ * 5. Saved resolution (with the work-area window; NGFIX_SAVED_RESOLUTION=0 turns it off). ngfix writes the
+ *    work area's size into PlayerPrefs at start, before Unity reads them, so nothing renders below the
+ *    window's size and gets stretched over it:
+ *    - Unity's windowed size ("Screenmanager Resolution Window Width/Height"), always. Screen.fullScreen =
+ *      false and Alt+Enter switch to windowed mode at a size of Unity's choosing, not the window's:
+ *      Warhammer Survivors 2.1.9 applies its saved "Fullscreen" option (false in a save from another PC)
+ *      when a run starts and went to 640x400 (its PlayerSettings default, the saved windowed size);
+ *      Northgard went to 1280x800 on Alt+Enter. With the work area written there, Alt+Enter kept
+ *      1440x870 (Unity saved Screenmanager Resolution 1440x870 in windowed mode at exit).
+ *    - The game's own saved size (optional, SAVED_RESOLUTION_X/_Y), for a game that sets its resolution
+ *      from its PlayerPrefs at every start: Warhammer Survivors' SetupGraphics calls
+ *      Screen.SetResolution(VS_SavedResolutionX/Y, or Screen.currentResolution without them), and under
+ *      Wine that kept 640x400. Unity's own "-screen-width/-height" didn't change that (the script sets the
+ *      size again).
+ *    PlayerPrefs live in HKCU\Software\<company>\<product>, read from <exe>_Data\app.info (PLAYERPREFS_KEY
+ *    names the subkey instead); ngfix adds Unity's "_h<djb2-xor hash>" suffix itself. Unity caps a
+ *    FullScreenWindow resolution at the monitor's size (here the work area): 2880x1740 asked became
+ *    1440x870, so a Retina-sized render is not possible this way.
+ * 6. MetalFX (optional, METALFX_DEFAULT / NGFIX_METALFX). DXMT upscales its swapchain with MetalFX
+ *    (spatial, x d3d11.metalSpatialUpscaleFactor, default 2) when DXMT_METALFX_SPATIAL_SWAPCHAIN=1 is in the
+ *    environment; it reads that with GetEnvironmentVariableW when the swapchain is created. Set Steam-wide
+ *    it would reach every game, so ngfix sets it in this game's process only. The game renders the
+ *    window's size (points with RetinaMode off), MetalFX fills the pixels of a Retina screen.
+ *    NGFIX_METALFX=1 or =0 in the environment overrides the build's METALFX_DEFAULT.
+ * 7. Audio buffer (optional, AUDIO_MIN_MS_DEFAULT / NGFIX_AUDIO_MS, AUDIO_STATS_DEFAULT / NGFIX_AUDIO_STATS).
+ *    Unity's FMOD plays through WASAPI in shared mode; Wine's coreaudio driver plays silence whenever the
+ *    buffer runs dry, which the user hears as crackling. On macOS the CoreAudio side stays on time (no
+ *    overload in the system log), so the gaps come from the game's FMOD feeder thread refilling late under
+ *    Rosetta. UnityPlayer creates the device enumerator through its CoCreateInstance import; ngfix then
+ *    hooks IAudioClient::Initialize in mmdevapi's vtable (one vtable for every IAudioClient): it logs what
+ *    FMOD asks for and raises a shared-mode buffer to AUDIO_MIN_MS (more slack, that much more latency).
+ *    With AUDIO_STATS a thread samples GetCurrentPadding every 2 ms and logs every 15 s how full the buffer
+ *    was and how often it ran empty.
+ *    NGFIX_AUDIO_MS=<ms> and NGFIX_AUDIO_STATS=1 or =0 in the environment override the build's defaults.
  *
  * Only active in GAME_EXE (UnityCrashHandler64.exe sits in the same folder).
  * Wine loads its builtin version.dll even when one sits next to the exe, so the launcher sets
  * HKCU\Software\Wine\AppDefaults\<GAME_EXE>\DllOverrides version=native,builtin.
  * Log: %TEMP%\ngfix.log (C:\users\crossover\Temp in a WineCX prefix).
  *
- * Template from the Northgard Battlegrounds port (~/Macdows/Northgard-Mac/payload/ngfix); the window
- * part comes from the Dimraeth port (~/Macdows/Dimraeth-Mac/payload/ngfix, where it is always on).
- * For another game: set GAME_EXE (or -DGAME_EXE=L\"...\"), check that its
- * UnityPlayer.dll still imports VERSION.dll, and for the window the display functions patched in
- * install() (scripts/pe/imports.py). build.sh links gdi32 for GetDeviceCaps.
+ * Template from the Northgard Battlegrounds port; the window part comes from the Dimraeth port, where it
+ * is always on. For another game: set GAME_EXE (or -DGAME_EXE=L\"...\"), check that its
+ * UnityPlayer.dll still imports VERSION.dll, for the window the display functions patched in
+ * install(), for the cursor ShowCursor/SetCursor (scripts/pe/imports.py; no other module of the
+ * game may call them), and for the audio buffer ole32!CoCreateInstance. build.sh links gdi32 for
+ * GetDeviceCaps and the cursor checks.
  */
+#define COBJMACROS
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <mmreg.h>
 
 #ifndef GAME_EXE
 #define GAME_EXE L"Northgard Battlegrounds.exe"
 #endif
 #ifndef FIT_WORKAREA_DEFAULT
 #define FIT_WORKAREA_DEFAULT 0   /* 1: borderless window over the work area (see 3.) */
+#endif
+#ifndef SYSTEM_CURSOR_DEFAULT
+#define SYSTEM_CURSOR_DEFAULT 0  /* 1: only the Mac cursor (see 4.) */
+#endif
+/* the game's own cursor (see 4.): its MonoBehaviour and the field holding its arrow Image; "" = none */
+#ifndef GAME_CURSOR_NAMESPACE
+#define GAME_CURSOR_NAMESPACE ""
+#endif
+#ifndef GAME_CURSOR_CLASS
+#define GAME_CURSOR_CLASS ""
+#endif
+#ifndef GAME_CURSOR_IMAGE
+#define GAME_CURSOR_IMAGE ""
+#endif
+/* saved resolution (see 5.): HKCU subkey of the PlayerPrefs ("" = from app.info), the game's own
+   width/height keys ("" = none) */
+#ifndef PLAYERPREFS_KEY
+#define PLAYERPREFS_KEY L""
+#endif
+#ifndef SAVED_RESOLUTION_X
+#define SAVED_RESOLUTION_X ""
+#endif
+#ifndef SAVED_RESOLUTION_Y
+#define SAVED_RESOLUTION_Y ""
+#endif
+#ifndef METALFX_DEFAULT
+#define METALFX_DEFAULT 0        /* 1: DXMT's MetalFX upscaling for this game only (see 6.) */
+#endif
+#ifndef AUDIO_MIN_MS_DEFAULT
+#define AUDIO_MIN_MS_DEFAULT 0   /* >0: shared-mode audio buffers at least this many ms (see 7.) */
+#endif
+#ifndef AUDIO_STATS_DEFAULT
+#define AUDIO_STATS_DEFAULT 0    /* 1: log how full the audio buffer was, every 15 s (see 7.) */
 #endif
 
 #define MOUSE_POINTER_ID 1
@@ -65,6 +153,11 @@ static BOOL fit_workarea = FIT_WORKAREA_DEFAULT;
 static HWND fit_hwnd;
 static WNDPROC fit_prev_proc;
 static LONG fits_logged;
+static BOOL system_cursor = SYSTEM_CURSOR_DEFAULT;
+static BOOL saved_resolution = TRUE;
+static BOOL metalfx = METALFX_DEFAULT;
+static int audio_min_ms = AUDIO_MIN_MS_DEFAULT;
+static BOOL audio_stats = AUDIO_STATS_DEFAULT;
 
 static void log_line(const char *fmt, ...)
 {
@@ -164,6 +257,257 @@ static void close_game_window(HWND hwnd, const char *why)
     PostMessageW(top ? top : hwnd, WM_CLOSE, 0, 0);
 }
 
+/* --- 4. one cursor, the Mac's ----------------------------------------------------------------------
+ * The game's arrow is reached through the IL2CPP API of GameAssembly.dll, only on the game's main thread
+ * (Unity's scripting thread, which also owns the window and calls ShowCursor/SetCursor). */
+static struct
+{
+    BOOL done, ok;                /* lookups finished; and they worked */
+    void *(*domain_get)(void);
+    void **(*domain_get_assemblies)(void *domain, size_t *count);
+    void *(*assembly_get_image)(void *assembly);
+    void *(*class_from_name)(void *image, const char *ns, const char *name);
+    void *(*class_get_field_from_name)(void *klass, const char *name);
+    size_t (*field_get_offset)(void *field);
+    void *(*class_get_methods)(void *klass, void **iter);
+    const char *(*method_get_name)(void *method);
+    UINT32 (*method_get_param_count)(void *method);
+    BYTE (*method_is_generic)(void *method);
+    void *(*class_get_method_from_name)(void *klass, const char *name, int argc);
+    void *(*class_get_type)(void *klass);
+    void *(*type_get_object)(void *type);
+    void *(*runtime_invoke)(void *method, void *obj, void **args, void **exc);
+    UINT32 (*array_length)(void *array);
+    void *(*thread_current)(void);
+    void *cursor_class;           /* GAME_CURSOR_NAMESPACE.GAME_CURSOR_CLASS */
+    size_t image_offset;          /* its GAME_CURSOR_IMAGE field */
+    void *find_objects;           /* UnityEngine.Object.FindObjectsByType(Type, FindObjectsInactive, FindObjectsSortMode) */
+    void *set_enabled;            /* UnityEngine.Behaviour.set_enabled(bool) */
+} il2;
+
+static void *il2cpp_find_class(const char *ns, const char *name)
+{
+    size_t i, count = 0;
+    void **assemblies = il2.domain_get_assemblies(il2.domain_get(), &count);
+
+    for (i = 0; assemblies && i < count; i++)
+    {
+        void *klass = il2.class_from_name(il2.assembly_get_image(assemblies[i]), ns, name);
+        if (klass) return klass;
+    }
+    return NULL;
+}
+
+/* TRUE once the game's cursor class and the two Unity methods are known; FALSE also while it's too early */
+static BOOL il2cpp_ready(void)
+{
+    HMODULE ga;
+    void *object_class, *behaviour_class, *field, *method, *iter = NULL;
+
+    if (il2.done) return il2.ok;
+    if (!(ga = GetModuleHandleW(L"GameAssembly.dll"))) return FALSE;
+    if (!il2.thread_current)
+    {
+#define API(f) (il2.f = (void *)GetProcAddress(ga, "il2cpp_" #f))
+        if (!API(domain_get) || !API(domain_get_assemblies) || !API(assembly_get_image) || !API(class_from_name) ||
+            !API(class_get_field_from_name) || !API(field_get_offset) || !API(class_get_methods) ||
+            !API(method_get_name) || !API(method_get_param_count) || !API(method_is_generic) ||
+            !API(class_get_method_from_name) || !API(class_get_type) || !API(type_get_object) ||
+            !API(runtime_invoke) || !API(array_length) || !API(thread_current))
+        {
+            log_line("game cursor: GameAssembly.dll lacks the il2cpp API, the game's arrow stays");
+            il2.done = TRUE;
+            il2.thread_current = NULL;
+            return FALSE;
+        }
+#undef API
+    }
+    if (!il2.thread_current()) return FALSE;   /* not on a scripting thread (or scripting not up yet) */
+    il2.done = TRUE;
+
+    object_class = il2cpp_find_class("UnityEngine", "Object");
+    behaviour_class = il2cpp_find_class("UnityEngine", "Behaviour");
+    il2.cursor_class = il2cpp_find_class(GAME_CURSOR_NAMESPACE, GAME_CURSOR_CLASS);
+    field = il2.cursor_class ? il2.class_get_field_from_name(il2.cursor_class, GAME_CURSOR_IMAGE) : NULL;
+    while (object_class && (method = il2.class_get_methods(object_class, &iter)))
+        if (!strcmp(il2.method_get_name(method), "FindObjectsByType") && il2.method_get_param_count(method) == 3 &&
+            !il2.method_is_generic(method))
+            il2.find_objects = method;
+    il2.set_enabled = behaviour_class ? il2.class_get_method_from_name(behaviour_class, "set_enabled", 1) : NULL;
+    if (!field || !il2.find_objects || !il2.set_enabled)
+    {
+        log_line("game cursor: lookups failed (%s.%s.%s: %s, FindObjectsByType: %s, Behaviour.set_enabled: %s), "
+                 "the game's arrow stays", GAME_CURSOR_NAMESPACE, GAME_CURSOR_CLASS, GAME_CURSOR_IMAGE,
+                 field ? "ok" : "missing", il2.find_objects ? "ok" : "missing", il2.set_enabled ? "ok" : "missing");
+        return FALSE;
+    }
+    il2.image_offset = il2.field_get_offset(field);
+    log_line("game cursor: %s.%s.%s at +0x%lx", GAME_CURSOR_NAMESPACE, GAME_CURSOR_CLASS, GAME_CURSOR_IMAGE,
+             (unsigned long)il2.image_offset);
+    return il2.ok = TRUE;
+}
+
+/* switch the arrow Image of every game cursor off: how many, or -1 when not possible (yet) */
+static int hide_game_cursor(void)
+{
+    INT32 include_inactive = 1, sort_none = 0;   /* FindObjectsInactive.Include, FindObjectsSortMode.None */
+    BYTE disabled = 0;
+    void *args[3], *exc = NULL, *found;
+    UINT32 i, count;
+    int hidden = 0;
+
+    if (!il2cpp_ready()) return -1;
+    args[0] = il2.type_get_object(il2.class_get_type(il2.cursor_class));
+    args[1] = &include_inactive;
+    args[2] = &sort_none;
+    found = il2.runtime_invoke(il2.find_objects, NULL, args, &exc);
+    if (exc || !found) return -1;
+    count = il2.array_length(found);
+    for (i = 0; i < count; i++)
+    {
+        /* Il2CppArray: object header, bounds, length, then the elements */
+        BYTE *cursor = ((BYTE **)((BYTE *)found + 4 * sizeof(void *)))[i];
+        void *image = cursor ? *(void **)(cursor + il2.image_offset) : NULL;
+        if (!image) continue;
+        exc = NULL;
+        args[0] = &disabled;
+        il2.runtime_invoke(il2.set_enabled, image, args, &exc);
+        if (!exc) hidden++;
+    }
+    return hidden;
+}
+
+static UINT_PTR cursor_timer;      /* the main thread's timer: the check after start, then retries */
+static BOOL cursor_checked;        /* that check ran */
+static DWORD cursor_retry_until;   /* GetTickCount() limit of the retries; 0 = none */
+static LONG cursor_hides_logged;
+
+static void set_cursor_timer(UINT ms)
+{
+    if (cursor_timer) KillTimer(NULL, cursor_timer);
+    cursor_timer = ms ? SetTimer(NULL, 0, ms, NULL) : 0;
+}
+
+/* the game hid the system cursor (UICursor.Awake): switch its own arrow off, now or in the next seconds */
+static void switch_off_game_cursor(void)
+{
+    int n;
+
+    if (!GAME_CURSOR_CLASS[0]) return;   /* no game cursor class configured: the Mac cursor alone */
+    n = hide_game_cursor();
+    if (n > 0)
+    {
+        if (InterlockedIncrement(&cursor_hides_logged) <= 20) log_line("game cursor: %d arrow(s) switched off", n);
+        return;
+    }
+    if (il2.done && !il2.ok) return;
+    cursor_retry_until = (GetTickCount() + 5000) | 1;
+    set_cursor_timer(100);
+}
+
+static void cursor_timer_fired(void)
+{
+    int n;
+
+    if (!cursor_checked)
+    {
+        cursor_checked = TRUE;
+        n = hide_game_cursor();
+        if (n > 0) log_line("game cursor: check after start: %d arrow(s) switched off", n);
+        else if (!n) log_line("game cursor: check after start: lookups ok, no %s in this scene", GAME_CURSOR_CLASS);
+        else if (il2.ok) log_line("game cursor: check after start: FindObjectsByType failed");
+        else if (!il2.done) log_line("game cursor: check after start: scripting not reachable yet");
+        if (!cursor_retry_until)
+        {
+            set_cursor_timer(0);
+            return;
+        }
+    }
+    if (cursor_retry_until)
+    {
+        n = hide_game_cursor();
+        if (n > 0 || (il2.done && !il2.ok) || (LONG)(GetTickCount() - cursor_retry_until) >= 0)
+        {
+            if (n > 0) log_line("game cursor: %d arrow(s) switched off (retry)", n);
+            else log_line("game cursor: no %s found to switch off", GAME_CURSOR_CLASS);
+            cursor_retry_until = 0;
+            set_cursor_timer(0);
+        }
+    }
+}
+
+static int (WINAPI *real_ShowCursor)(BOOL);
+static HCURSOR (WINAPI *real_SetCursor)(HCURSOR);
+static LONG unity_show_count;   /* ShowCursor's display count as Unity sees it (one cursor mode) */
+static HCURSOR arrow_cursor;
+
+static int WINAPI fake_ShowCursor(BOOL show)
+{
+    int count;
+
+    if (!system_cursor) count = real_ShowCursor(show);
+    else count = show ? ++unity_show_count : --unity_show_count;   /* the Mac cursor never hides */
+    if (InterlockedIncrement(&cursor_calls_logged) <= 40)
+        log_line("ShowCursor(%d) -> %d%s", show, count, system_cursor ? " (Mac cursor kept)" : "");
+    if (system_cursor && !show) switch_off_game_cursor();
+    return count;
+}
+
+/* one of Windows' standard cursors (user32's resources): winemac shows those as the macOS cursors */
+static BOOL standard_cursor(HCURSOR cursor, char *what, size_t size)
+{
+    ICONINFOEXW info;
+    const WCHAR *file;
+    BOOL ret;
+
+    if (!cursor)
+    {
+        snprintf(what, size, "none");
+        return FALSE;
+    }
+    memset(&info, 0, sizeof(info));
+    info.cbSize = sizeof(info);
+    if (!GetIconInfoExW(cursor, &info))
+    {
+        snprintf(what, size, "unknown");
+        return FALSE;
+    }
+    file = wcsrchr(info.szModName, '\\');
+    file = file ? file + 1 : info.szModName;
+    ret = info.wResID && !lstrcmpiW(file, L"user32.dll");
+    if (ret) snprintf(what, size, "user32 cursor %u", info.wResID);
+    else
+    {
+        BITMAP bm;
+        memset(&bm, 0, sizeof(bm));
+        GetObjectW(info.hbmColor ? info.hbmColor : info.hbmMask, sizeof(bm), &bm);
+        snprintf(what, size, "custom %ldx%ld, hotspot %lu,%lu", bm.bmWidth, bm.bmHeight, info.xHotspot, info.yHotspot);
+    }
+    if (info.hbmMask) DeleteObject(info.hbmMask);
+    if (info.hbmColor) DeleteObject(info.hbmColor);
+    return ret;
+}
+
+static HCURSOR WINAPI fake_SetCursor(HCURSOR cursor)
+{
+    static HCURSOR last = (HCURSOR)-1, last_use;
+
+    if (cursor != last)   /* Unity sets the cursor on every WM_SETCURSOR: look at each new one once */
+    {
+        char what[80];
+        BOOL standard = standard_cursor(cursor, what, sizeof(what));
+        last = last_use = cursor;
+        if (system_cursor && !standard)
+        {
+            if (!arrow_cursor) arrow_cursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+            last_use = arrow_cursor;
+        }
+        if (InterlockedIncrement(&cursor_calls_logged) <= 40)
+            log_line("SetCursor(%p): %s%s", (void *)cursor, what, last_use != cursor ? " -> standard arrow" : "");
+    }
+    return real_SetCursor(last_use);
+}
+
 static LRESULT CALLBACK get_msg_proc(int code, WPARAM wp, LPARAM lp)
 {
     MSG *msg = (MSG *)lp;
@@ -182,6 +526,11 @@ static LRESULT CALLBACK get_msg_proc(int code, WPARAM wp, LPARAM lp)
                 close_game_window(msg->hwnd, "Command+Q");
                 msg->message = WM_NULL;
             }
+        }
+        else if (msg->message == WM_TIMER && !msg->hwnd && cursor_timer && msg->wParam == cursor_timer)
+        {
+            if (wp == PM_REMOVE) cursor_timer_fired();
+            msg->message = WM_NULL;
         }
     }
     return CallNextHookEx(NULL, code, wp, lp);
@@ -210,26 +559,6 @@ static void hook_thread(DWORD tid)
         log_line("message hooks installed on thread %04lx", tid);
     }
     else log_line("SetWindowsHookEx failed: %lu", GetLastError());
-}
-
-/* diagnostics: how Unity shows and hides the system cursor (first calls only) */
-static int (WINAPI *real_ShowCursor)(BOOL);
-static HCURSOR (WINAPI *real_SetCursor)(HCURSOR);
-
-static int WINAPI fake_ShowCursor(BOOL show)
-{
-    int count = real_ShowCursor(show);
-    if (InterlockedIncrement(&cursor_calls_logged) <= 40) log_line("ShowCursor(%d) -> %d", show, count);
-    return count;
-}
-
-static HCURSOR WINAPI fake_SetCursor(HCURSOR cursor)
-{
-    static HCURSOR last = (HCURSOR)-1;
-    if (cursor != last && InterlockedIncrement(&cursor_calls_logged) <= 40)
-        log_line("SetCursor(%p)", (void *)cursor);
-    last = cursor;
-    return real_SetCursor(cursor);
 }
 
 static BOOL WINAPI fake_EnableMouseInPointer(BOOL enable)
@@ -313,6 +642,8 @@ static HWND WINAPI fake_CreateWindowExW(DWORD ex, LPCWSTR cls, LPCWSTR name, DWO
     if (hwnd && unity)
     {
         hook_thread(GetCurrentThreadId());
+        if (system_cursor && GAME_CURSOR_CLASS[0] && !cursor_checked && !cursor_timer)
+            set_cursor_timer(10000);   /* the check after start */
         if (fit)
         {
             RECT wa = { 0 };
@@ -435,6 +766,338 @@ static int WINAPI fake_GetDeviceCaps(HDC hdc, int index)
     return ret;
 }
 
+/* --- 5. saved resolution ------------------------------------------------------------------------------
+ * Unity keeps an int PlayerPref as REG_DWORD "<key>_h<hash>" in HKCU\Software\<company>\<product>; the
+ * hash is djb2 with xor over the key's UTF-8 bytes. Written once at start (DllMain), before any game
+ * script runs; the game reads its saved resolution seconds later. */
+static DWORD prefs_hash(const char *key)
+{
+    DWORD h = 5381;
+    while (*key) h = (h * 33) ^ (BYTE)*key++;
+    return h;
+}
+
+static BOOL set_int_pref(HKEY key, const char *name, DWORD value)
+{
+    WCHAR value_name[128];
+    _snwprintf(value_name, ARRAYSIZE(value_name), L"%hs_h%lu", name, prefs_hash(name));
+    value_name[ARRAYSIZE(value_name) - 1] = 0;
+    return !RegSetValueExW(key, value_name, 0, REG_DWORD, (const BYTE *)&value, sizeof(value));
+}
+
+/* "Software\<company>\<product>" from <exe>_Data\app.info (two lines, UTF-8), where Unity reads them */
+static BOOL playerprefs_key(WCHAR *path, DWORD size)
+{
+    WCHAR file[MAX_PATH], *dot, *nl;
+    char data[512];
+    WCHAR text[512];
+    DWORD got = 0;
+    HANDLE f;
+    int n;
+
+    if (PLAYERPREFS_KEY[0])
+    {
+        lstrcpynW(path, PLAYERPREFS_KEY, size);
+        return TRUE;
+    }
+    GetModuleFileNameW(NULL, file, MAX_PATH - 20);
+    dot = wcsrchr(file, '.');
+    if (dot) *dot = 0;
+    lstrcatW(file, L"_Data\\app.info");
+    f = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+    ReadFile(f, data, sizeof(data) - 1, &got, NULL);
+    CloseHandle(f);
+    n = MultiByteToWideChar(CP_UTF8, 0, data, got, text, ARRAYSIZE(text) - 1);
+    text[n] = 0;
+    nl = wcschr(text, '\n');
+    if (!nl || nl == text) return FALSE;
+    *nl = 0;
+    if (nl[-1] == '\r') nl[-1] = 0;
+    for (dot = nl + 1; *dot; dot++)
+        if (*dot == '\r' || *dot == '\n') *dot = 0;
+    if (!nl[1]) return FALSE;
+    _snwprintf(path, size, L"Software\\%s\\%s", text, nl + 1);
+    path[size - 1] = 0;
+    return TRUE;
+}
+
+static void write_saved_resolution(void)
+{
+    MONITORINFO mi;
+    WCHAR path[300];
+    DWORD w, h;
+    HKEY key;
+
+    if (!primary_monitor(&mi))
+    {
+        log_line("saved resolution: no monitor info, left to the game");
+        return;
+    }
+    if (!playerprefs_key(path, ARRAYSIZE(path)))
+    {
+        log_line("saved resolution: no app.info, PlayerPrefs key unknown");
+        return;
+    }
+    w = mi.rcWork.right - mi.rcWork.left;
+    h = mi.rcWork.bottom - mi.rcWork.top;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, path, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL))
+    {
+        log_line("saved resolution: can't open HKCU\\%ls", path);
+        return;
+    }
+    if (set_int_pref(key, "Screenmanager Resolution Window Width", w) &&
+        set_int_pref(key, "Screenmanager Resolution Window Height", h))
+        log_line("saved resolution: Unity's windowed size = %lux%lu (the work area), HKCU\\%ls", w, h, path);
+    else
+        log_line("saved resolution: writing Unity's windowed size to HKCU\\%ls failed", path);
+    if (SAVED_RESOLUTION_X[0] && SAVED_RESOLUTION_Y[0])
+    {
+        if (set_int_pref(key, SAVED_RESOLUTION_X, w) && set_int_pref(key, SAVED_RESOLUTION_Y, h))
+            log_line("saved resolution: %s = %lu, %s = %lu (the work area)", SAVED_RESOLUTION_X, w, SAVED_RESOLUTION_Y, h);
+        else
+            log_line("saved resolution: writing %s/%s failed", SAVED_RESOLUTION_X, SAVED_RESOLUTION_Y);
+    }
+    RegCloseKey(key);
+}
+
+/* --- 7. audio buffer -----------------------------------------------------------------------------------
+ * FMOD (inside UnityPlayer) creates the MMDeviceEnumerator through UnityPlayer's CoCreateInstance import.
+ * On the first one ngfix activates a throwaway IAudioClient on the default render device and patches
+ * Initialize in its vtable, which every IAudioClient of mmdevapi shares; FMOD's own client comes later. */
+static const GUID ng_CLSID_MMDeviceEnumerator =
+    { 0xbcde0395, 0xe52f, 0x467c, { 0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e } };
+static const GUID ng_IID_IMMDeviceEnumerator =
+    { 0xa95664d2, 0x9614, 0x4f35, { 0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6 } };
+static const GUID ng_IID_IAudioClient =
+    { 0x1cb9ad4c, 0xdbfa, 0x4c32, { 0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2 } };
+
+static const GUID ng_IID_IAudioRenderClient =
+    { 0xf294acfc, 0x3146, 0x4483, { 0xa7, 0xbf, 0xad, 0xdc, 0xa7, 0xc2, 0x60, 0xe2 } };
+
+static HRESULT (WINAPI *real_CoCreateInstance)(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID *);
+static HRESULT (STDMETHODCALLTYPE *real_AudioInitialize)(IAudioClient *, AUDCLNT_SHAREMODE, DWORD, REFERENCE_TIME,
+                                                         REFERENCE_TIME, const WAVEFORMATEX *, LPCGUID);
+static HRESULT (STDMETHODCALLTYPE *real_GetBuffer)(IAudioRenderClient *, UINT32, BYTE **);
+static HRESULT (STDMETHODCALLTYPE *real_ReleaseBuffer)(IAudioRenderClient *, UINT32, DWORD);
+static LONG audio_patched, stats_generation;
+static LONGLONG last_write, longest_gap;   /* QueryPerformanceCounter ticks between the game's writes */
+static BYTE *pending_data;                 /* GetBuffer's pointer, until ReleaseBuffer */
+static UINT32 stream_channels, stream_bits, peak_permille;
+static BOOL stream_float;
+static ULONGLONG full_scale_samples;       /* samples at (or past) full scale: the mix clipped */
+
+/* stats: how loud the game's output got, and how many samples hit full scale (16-bit: the rails, where
+ * FMOD's float-to-int conversion clips; float: |x| >= 1, where the device clips) */
+static void scan_samples(const BYTE *data, UINT32 frames)
+{
+    UINT32 i, n = frames * stream_channels, peak = 0;
+    ULONGLONG clipped = 0;
+
+    if (stream_float && stream_bits == 32)
+    {
+        const float *f = (const float *)data;
+        for (i = 0; i < n; i++)
+        {
+            float v = f[i] < 0 ? -f[i] : f[i];
+            UINT32 pm = v >= 4.0f ? 4000 : (UINT32)(v * 1000);
+            if (v >= 1.0f) clipped++;
+            if (pm > peak) peak = pm;
+        }
+    }
+    else if (!stream_float && stream_bits == 16)
+    {
+        const SHORT *s = (const SHORT *)data;
+        for (i = 0; i < n; i++)
+        {
+            int v = s[i] < 0 ? -(int)s[i] : s[i];
+            if (v >= 32767) clipped++;
+            if ((UINT32)v * 1000 / 32768 > peak) peak = (UINT32)v * 1000 / 32768;
+        }
+    }
+    else return;
+    full_scale_samples += clipped;
+    if (peak > peak_permille) peak_permille = peak;
+}
+
+static HRESULT STDMETHODCALLTYPE fake_GetBuffer(IAudioRenderClient *render, UINT32 frames, BYTE **data)
+{
+    HRESULT hr = real_GetBuffer(render, frames, data);
+    pending_data = SUCCEEDED(hr) && data ? *data : NULL;
+    return hr;
+}
+
+/* stats: the time between two writes of the game is how long its feeder thread was away */
+static HRESULT STDMETHODCALLTYPE fake_ReleaseBuffer(IAudioRenderClient *render, UINT32 frames, DWORD flags)
+{
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (last_write && now.QuadPart - last_write > longest_gap) longest_gap = now.QuadPart - last_write;
+    last_write = now.QuadPart;
+    if (pending_data && frames && !(flags & AUDCLNT_BUFFERFLAGS_SILENT)) scan_samples(pending_data, frames);
+    pending_data = NULL;
+    return real_ReleaseBuffer(render, frames, flags);
+}
+
+static void patch_render_client(IAudioClient *client)
+{
+    IAudioRenderClient *render;
+    void **vtbl;
+    DWORD old;
+
+    if (real_ReleaseBuffer || FAILED(IAudioClient_GetService(client, &ng_IID_IAudioRenderClient, (void **)&render)))
+        return;
+    vtbl = *(void ***)render;
+    if (VirtualProtect(&vtbl[3], 2 * sizeof(void *), PAGE_READWRITE, &old))
+    {
+        real_GetBuffer = vtbl[3];
+        real_ReleaseBuffer = vtbl[4];
+        vtbl[3] = (void *)fake_GetBuffer;
+        vtbl[4] = (void *)fake_ReleaseBuffer;
+        VirtualProtect(&vtbl[3], 2 * sizeof(void *), old, &old);
+    }
+    IAudioRenderClient_Release(render);
+}
+
+struct audio_stats_ctx { IAudioClient *client; DWORD rate; LONG generation; };
+
+/* samples the buffer's fill; ends when a newer stream gets the stats */
+static DWORD WINAPI audio_stats_thread(void *arg)
+{
+    struct audio_stats_ctx *ctx = arg;
+    UINT32 size = 0, pad, prev = 0, min_pad = ~0u, low = ctx->rate / 200;   /* 5 ms */
+    ULONGLONG sum = 0, samples = 0;
+    DWORD empties = 0, lows = 0, last = GetTickCount();
+    BOOL playing = FALSE;
+    LARGE_INTEGER freq;
+
+    QueryPerformanceFrequency(&freq);
+    IAudioClient_GetBufferSize(ctx->client, &size);
+    while (ctx->generation == stats_generation && SUCCEEDED(IAudioClient_GetCurrentPadding(ctx->client, &pad)))
+    {
+        if (pad) playing = TRUE;
+        if (playing)
+        {
+            if (pad < min_pad) min_pad = pad;
+            if (!pad && prev) empties++;
+            if (pad < low && prev >= low) lows++;
+            sum += pad;
+            samples++;
+        }
+        prev = pad;
+        if (GetTickCount() - last >= 15000)
+        {
+            if (samples)
+                log_line("audio: buffer %u ms, filled min %u ms, avg %u ms; ran empty %lu times, under 5 ms %lu times; "
+                         "longest gap between the game's writes %u ms; peak %u.%u%% of full scale, %llu samples at full scale",
+                         size * 1000 / ctx->rate, min_pad * 1000 / ctx->rate,
+                         (UINT32)(sum / samples) * 1000 / ctx->rate, empties, lows,
+                         (UINT32)(longest_gap * 1000 / freq.QuadPart), peak_permille / 10, peak_permille % 10,
+                         full_scale_samples);
+            longest_gap = 0;
+            peak_permille = 0;
+            full_scale_samples = 0;
+            min_pad = ~0u;
+            sum = samples = 0;
+            empties = lows = 0;
+            last = GetTickCount();
+        }
+        Sleep(2);
+    }
+    IAudioClient_Release(ctx->client);
+    HeapFree(GetProcessHeap(), 0, ctx);
+    return 0;
+}
+
+static HRESULT STDMETHODCALLTYPE fake_AudioInitialize(IAudioClient *client, AUDCLNT_SHAREMODE mode, DWORD flags,
+                                                     REFERENCE_TIME duration, REFERENCE_TIME period,
+                                                     const WAVEFORMATEX *fmt, LPCGUID session)
+{
+    REFERENCE_TIME asked = duration;
+    UINT32 frames = 0;
+    HRESULT hr;
+
+    if (mode == AUDCLNT_SHAREMODE_SHARED && audio_min_ms > 0 && duration < (REFERENCE_TIME)audio_min_ms * 10000)
+        duration = (REFERENCE_TIME)audio_min_ms * 10000;
+    hr = real_AudioInitialize(client, mode, flags, duration, period, fmt, session);
+    if (SUCCEEDED(hr)) IAudioClient_GetBufferSize(client, &frames);
+    log_line("audio: Initialize(%s, flags %08lx, buffer %ld ms (asked %ld), period %ld ms, %lu Hz, %u ch, %u bit) -> %08lx, %u frames",
+             mode == AUDCLNT_SHAREMODE_SHARED ? "shared" : "exclusive", flags, (long)(duration / 10000),
+             (long)(asked / 10000), (long)(period / 10000), fmt ? fmt->nSamplesPerSec : 0, fmt ? fmt->nChannels : 0,
+             fmt ? fmt->wBitsPerSample : 0, hr, frames);
+    if (SUCCEEDED(hr) && audio_stats && fmt && fmt->nSamplesPerSec)
+    {
+        struct audio_stats_ctx *ctx = HeapAlloc(GetProcessHeap(), 0, sizeof(*ctx));
+        stream_channels = fmt->nChannels;
+        stream_bits = fmt->wBitsPerSample;
+        stream_float = fmt->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
+                       (fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE && fmt->cbSize >= 22 &&
+                        ((const WAVEFORMATEXTENSIBLE *)fmt)->SubFormat.Data1 == WAVE_FORMAT_IEEE_FLOAT);
+        patch_render_client(client);
+        HANDLE thread;
+        if (ctx)
+        {
+            IAudioClient_AddRef(client);
+            ctx->client = client;
+            ctx->rate = fmt->nSamplesPerSec;
+            ctx->generation = InterlockedIncrement(&stats_generation);
+            if ((thread = CreateThread(NULL, 0, audio_stats_thread, ctx, 0, NULL))) CloseHandle(thread);
+            else
+            {
+                IAudioClient_Release(client);
+                HeapFree(GetProcessHeap(), 0, ctx);
+            }
+        }
+    }
+    return hr;
+}
+
+static void patch_audio_client(IMMDeviceEnumerator *enumerator)
+{
+    IMMDevice *device;
+    IAudioClient *client;
+    void **vtbl;
+    DWORD old;
+
+    if (FAILED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender, eConsole, &device)))
+    {
+        log_line("audio: no default render device, Initialize not hooked");
+        return;
+    }
+    if (SUCCEEDED(IMMDevice_Activate(device, &ng_IID_IAudioClient, CLSCTX_ALL, NULL, (void **)&client)))
+    {
+        vtbl = *(void ***)client;
+        if (vtbl[3] != (void *)fake_AudioInitialize &&
+            VirtualProtect(&vtbl[3], sizeof(void *), PAGE_READWRITE, &old))
+        {
+            real_AudioInitialize = vtbl[3];
+            vtbl[3] = (void *)fake_AudioInitialize;
+            VirtualProtect(&vtbl[3], sizeof(void *), old, &old);
+            log_line("audio: IAudioClient::Initialize hooked (buffer at least %d ms, stats %s)", audio_min_ms,
+                     audio_stats ? "on" : "off");
+        }
+        IAudioClient_Release(client);
+    }
+    IMMDevice_Release(device);
+}
+
+static HRESULT WINAPI fake_CoCreateInstance(REFCLSID clsid, LPUNKNOWN outer, DWORD context, REFIID iid, LPVOID *out)
+{
+    HRESULT hr = real_CoCreateInstance(clsid, outer, context, iid, out);
+    IMMDeviceEnumerator *enumerator;
+
+    if (SUCCEEDED(hr) && out && *out && IsEqualGUID(clsid, &ng_CLSID_MMDeviceEnumerator) &&
+        !InterlockedCompareExchange(&audio_patched, 1, 0))
+    {
+        if (SUCCEEDED(IUnknown_QueryInterface((IUnknown *)*out, &ng_IID_IMMDeviceEnumerator, (void **)&enumerator)))
+        {
+            patch_audio_client(enumerator);
+            IMMDeviceEnumerator_Release(enumerator);
+        }
+    }
+    return hr;
+}
+
 /* point UnityPlayer.dll's import of dll!name at func; returns the previous target */
 static void *patch_import(HMODULE module, const char *dll, const char *name, void *func)
 {
@@ -481,10 +1144,12 @@ static void install(void)
     real_CreateWindowExW = patch_import(unity, "USER32.dll", "CreateWindowExW", fake_CreateWindowExW);
     log_line("patch CreateWindowExW: %s", real_CreateWindowExW ? "ok" : "missing");
     if (!real_CreateWindowExW) real_CreateWindowExW = CreateWindowExW;
-    if (!(real_ShowCursor = patch_import(unity, "USER32.dll", "ShowCursor", fake_ShowCursor)))
-        real_ShowCursor = ShowCursor;
-    if (!(real_SetCursor = patch_import(unity, "USER32.dll", "SetCursor", fake_SetCursor)))
-        real_SetCursor = SetCursor;
+    real_ShowCursor = patch_import(unity, "USER32.dll", "ShowCursor", fake_ShowCursor);
+    log_line("patch ShowCursor: %s", real_ShowCursor ? "ok" : "missing");
+    if (!real_ShowCursor) real_ShowCursor = ShowCursor;
+    real_SetCursor = patch_import(unity, "USER32.dll", "SetCursor", fake_SetCursor);
+    log_line("patch SetCursor: %s", real_SetCursor ? "ok" : "missing");
+    if (!real_SetCursor) real_SetCursor = SetCursor;
     if (fit_workarea)
     {
         static const struct { const char *dll, *name; void *func; } display[] =
@@ -502,6 +1167,12 @@ static void install(void)
             log_line("patch %s: %s", display[i].name,
                      patch_import(unity, display[i].dll, display[i].name, display[i].func) ? "ok" : "missing");
     }
+    if (audio_min_ms > 0 || audio_stats)
+    {
+        real_CoCreateInstance = patch_import(unity, "ole32.dll", "CoCreateInstance", fake_CoCreateInstance);
+        log_line("patch CoCreateInstance: %s", real_CoCreateInstance ? "ok" : "missing");
+        if (!real_CoCreateInstance) real_CoCreateInstance = CoCreateInstance;
+    }
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
@@ -515,7 +1186,25 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
         if (lstrcmpiW(name ? name + 1 : exe, GAME_EXE)) return TRUE;
         if (GetEnvironmentVariableW(L"NGFIX_FIT_WORKAREA", env, ARRAYSIZE(env)))
             fit_workarea = env[0] != '0';
-        log_line("ngfix loaded (work-area window: %s)", fit_workarea ? "on" : "off");
+        if (GetEnvironmentVariableW(L"NGFIX_SYSTEM_CURSOR", env, ARRAYSIZE(env)))
+            system_cursor = env[0] != '0';
+        if (GetEnvironmentVariableW(L"NGFIX_SAVED_RESOLUTION", env, ARRAYSIZE(env)))
+            saved_resolution = env[0] != '0';
+        if (GetEnvironmentVariableW(L"NGFIX_METALFX", env, ARRAYSIZE(env)))
+            metalfx = env[0] != '0';
+        if (GetEnvironmentVariableW(L"NGFIX_AUDIO_MS", env, ARRAYSIZE(env)))
+            audio_min_ms = _wtoi(env);
+        if (GetEnvironmentVariableW(L"NGFIX_AUDIO_STATS", env, ARRAYSIZE(env)))
+            audio_stats = env[0] != '0';
+        log_line("ngfix loaded (work-area window: %s, cursor: %s, saved resolution: %s, MetalFX: %s, "
+                 "audio buffer min: %d ms%s)",
+                 fit_workarea ? "on" : "off", system_cursor ? "the Mac's only" : "the game's",
+                 fit_workarea && saved_resolution ? "the work area" : "the game's",
+                 metalfx ? "on" : "off", audio_min_ms, audio_stats ? ", stats" : "");
+        /* DXMT reads it when the swapchain is created; one set Steam-wide (WS_EXTRA_ENV) stays as it is */
+        if (metalfx && !GetEnvironmentVariableW(L"DXMT_METALFX_SPATIAL_SWAPCHAIN", env, ARRAYSIZE(env)))
+            SetEnvironmentVariableW(L"DXMT_METALFX_SPATIAL_SWAPCHAIN", L"1");
+        if (fit_workarea && saved_resolution) write_saved_resolution();
         install();
     }
     return TRUE;

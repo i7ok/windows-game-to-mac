@@ -21,11 +21,17 @@ Claude has no Screen Recording permission: CGWindowList gives owners and bounds 
   `wtool click HWND`: BM_CLICK a real Win32 button.
 - `winfo HWND`: style, client origin, foreground/active/focus/capture.
 - `wclose HWND`: graceful WM_CLOSE.
+- `altenter EXE`: Alt+Enter in that exe's Unity window (FullScreenWindow ↔ windowed, the path of
+  `Screen.fullScreen`); Unity's PlayerPrefs at exit tell the size it rendered.
 - `focusprobe SEC CLASS`: timeline of focus and mouse button changes while the user acts.
 - `rawtest`, `tcptest`, `ptrtest`: isolate Wine behaviour (raw input, TCP owner table, pointer stubs).
 Limits: Steam's VGUI dialogs have no child controls, and other processes' surfaces read back black
 (PrintWindow/BitBlt), so ask the user for a screenshot. Build the helpers with
 `scripts/win32/build.sh` (`i686` for 32-bit prefixes).
+
+Several games of one Windows Steam can be open at once. Anything that sends input or closes a window
+must find that window through its process (`GetWindowThreadProcessId` + the image name, as `altenter`
+does), never as the first window of a class: a test Alt+Enter once landed in the user's other game.
 
 Wine puts Windows paths in process args (`C:\Program Files (x86)\Steam\steam.exe`). CX runs every
 exe from `/var/folders/.../winetemp-*`. `lsappinfo list` shows how macOS registered each process

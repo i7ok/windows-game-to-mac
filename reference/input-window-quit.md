@@ -91,4 +91,12 @@ was found.
   `ShowCursor(FALSE)` reach Wine (IAT hook that only counts) and set a fully transparent cursor
   (`CreateCursor` with AND = 0xFF, XOR = 0) on `WM_SETCURSOR`/`HTCLIENT`. winemac turns it into a transparent
   `NSCursor`, which nothing resets; the arrow still shows over the menu bar, as it should.
+- The opposite wish, only the Mac cursor: a cursor the game draws itself trails the mouse by a frame or more
+  (more under Rosetta and DXMT), while the system cursor moves with the window server. ngfix's one-cursor mode
+  (`SYSTEM_CURSOR_DEFAULT=1`, `NGFIX_SYSTEM_CURSOR`) keeps `ShowCursor(FALSE)` from Wine (an IAT hook that
+  only counts, so the game's count still goes -1/0) and turns `SetCursor(NULL)` and custom cursors into
+  `IDC_ARROW`. "Standard" is winemac's own test: `GetIconInfoExW` names `user32.dll` and a resource id; winemac
+  shows those as native NSCursors (arrowCursor, IBeamCursor...), anything else as a bitmap. The game's own
+  arrow still has to go: in a Unity IL2CPP game it is a UI Image that ngfix switches off through the IL2CPP
+  API (`unity.md`, "Cursor").
 - `ClipCursor`/`SetCursorPos` move the real Mac cursor. Wine warps it, which feels odd but is expected.

@@ -57,8 +57,9 @@ and `reference/steam-in-wine.md`.
 | `reference/case-studies.md` | The ports: what broke and how it was fixed |
 | `scripts/win32/` | Win32 diagnostic helpers that run inside Wine: windows, focus, input, TCP tables (sources and prebuilt `.exe`) |
 | `scripts/pe/` | Python tools for Windows binaries (imports, exports, call sites, string references, the exe's icon) |
+| `scripts/il2cpp/` | Python tools for Unity IL2CPP games: classes, fields and methods with their code addresses, callers, disassembly |
 | `scripts/wine/` | Running the helpers in a game's Wine environment; the `nsiproxy.so` patch for Steam |
-| `assets/ngfix/` | Input shim for Unity 6 games (clicks, scrolling, ⌘Q) |
+| `assets/ngfix/` | Input shim for Unity 6 games (clicks, scrolling, ⌘Q; optional work-area window and one-cursor mode) |
 | `assets/dllproxy/` | Generator of a full forwarder for a proxy DLL, for games without a small DLL to hook into |
 | `assets/dockfix/` | macOS dylib for the Dock: each game as its own app, Windows Steam shown only with a window up, its icon click and Quit handled |
 | `.claude-plugin/` | Manifests of the plugin and the `macdows` marketplace |

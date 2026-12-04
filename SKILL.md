@@ -90,8 +90,8 @@ Read the logs first: wine.log, Steam's `logs/*.txt`, Player.log, the shim log. T
 hypothesis with the smallest stand-in instead of the real game: Win32 helpers run via
 `scripts/wine/appwine`, a stub exe named like the game, a harness that includes the shim source, or a
 throwaway prefix. When a closed binary decides something, read its logic (`scripts/pe/*.py` +
-objdump) rather than guessing. Ask the user to test only after the stand-in passes, and tell them exactly
-what to do while a background loop watches the logs.
+objdump; Unity IL2CPP game code: `scripts/il2cpp/*.py`) rather than guessing. Ask the user to test only
+after the stand-in passes, and tell them exactly what to do while a background loop watches the logs.
 
 ## Quick symptom table
 
@@ -114,6 +114,7 @@ what to do while a background loop watches the logs.
 | No small DLL to proxy (the game imports no version.dll) | full forwarder for a DLL only the exe imports (DoW DE: dbghelp), `assets/dllproxy` (`dll-and-patching.md`) |
 | ⌘Q does nothing | WineCX and Gcenx 11 map Command→Alt; Wine's Quit is ⌥⌘Q → catch Alt+Q (scan 0x10) in the shim |
 | Two cursors | game calls ShowCursor(0); check `trace+cursor` / shim log |
+| The game's own cursor trails the mouse; the user wants only the Mac cursor | ngfix one-cursor mode: ShowCursor only counts, custom cursors → arrow, the game's arrow Image off through the IL2CPP API (`unity.md`, "Cursor") |
 | System cursor back after ⌘Tab or a click at the top edge | winemac's `[NSCursor hide]` counter; keep ShowCursor(0) from Wine, use a transparent cursor (`input-window-quit.md`) |
 | Menu bar slides over a fullscreen game at the top edge | borderless window over the work area instead of the whole screen (Unity: ngfix's work-area monitor, `unity.md`; a game with a windowed mode: that mode at the work-area size without a frame, `input-window-quit.md`) |
 | Unity window shrunk to the work area: gray band at the top, clicks above their targets | clamped size: stale caption frame, Unity renders the size it asked for → show Unity a work-area-sized monitor (`unity.md`) |
@@ -128,6 +129,8 @@ what to do while a background loop watches the logs.
 | Old 2D game slow, CPU-bound, but D3D/Win32 calls are cheap | sample the game thread; per-pixel x87 code is slow under Rosetta → patch the hot function in memory (`diagnostics.md`, `dll-and-patching.md`) |
 | Frame rate far above the display's (vsync ignored in a windowed swap chain) | hold `Present` to the refresh period in the shim while the game asks for vsync |
 | Window Retina-sized or off-screen | `RetinaMode=n`, `-screen-width/-height` |
+| Unity picture blurry, like 640x400 stretched over the window (from the start, or when a level starts) | Unity renders below the window's size: a game script's saved resolution, or a switch to windowed mode at Unity's saved windowed size (the game's own "Fullscreen" option, maybe off in a save from the PC) → ngfix writes the work area into those PlayerPrefs (`unity.md`, "Render size") |
+| Sound crackles or stutters (Unity/FMOD), no CoreAudio overload in the macOS log | FMOD's feeder thread late under Rosetta, Wine plays silence → bigger WASAPI buffer in ngfix (`unity.md`, "Sound crackles") |
 | First launch of a fresh big bundle hangs ~2 min | XProtect scanning it, once per build |
 | SecuROM "DSS"/"Suspected Virtual Operating System" | DRM vs Rosetta/LDT → dead end, explain options |
 | EasyAntiCheat splash, then no game; `anticheatlauncher.log`: `Running under Wine on MacOS which is currently unsupported`, 204 | EAC has no macOS module → dead end, explain options (`triage.md`); never start the game exe without the bootstrapper |
@@ -152,11 +155,12 @@ what to do while a background loop watches the logs.
 | Path | Use |
 |---|---|
 | `reference/*.md` | Details per phase (read the one the workflow points to) |
-| `scripts/win32/*.c` + `build.sh` (+ prebuilt x86_64 `.exe`) | Win32 helpers: wtool, winfo, wclose, focusprobe, rawtest, tcptest, ptrtest; steamui, fakesteam (hung-Steam tests) |
+| `scripts/win32/*.c` + `build.sh` (+ prebuilt x86_64 `.exe`) | Win32 helpers: wtool, winfo, wclose, altenter (windowed-mode test in a given exe's Unity window), focusprobe, rawtest, tcptest, ptrtest; steamui, fakesteam (hung-Steam tests) |
 | `scripts/pe/*.py` | PE analysis: imports, exports, IAT slot names, call sites of an import, string xrefs (run with `python3 -I`); `exe_icon.py` pulls the exe's icon as PNG |
+| `scripts/il2cpp/*.py` | Unity IL2CPP code map from global-metadata.dat v31 + GameAssembly.dll: types, fields, methods with addresses (`meta.py`), direct callers of a method (`callers.py`), disassembly with named calls and decoded string literals (`dis.py`), code using a method as a delegate, an inlined icall or any address (`refs.py`) |
 | `scripts/wine/appwine` | Run a helper with a wrapped game's own Wine and prefix |
 | `scripts/wine/patch_nsiproxy.sh` | The Steam transport fix for WineCX 24.0.7_7 |
 | `assets/dllproxy/` | Full forwarder for an app-local proxy DLL: `gen_forwarder.py` (export list → jump thunks + .def), `forward.c` (fills them from the system DLL) |
-| `assets/ngfix/` | Unity 6 input/quit shim (version.dll proxy), optional borderless work-area window; adapt per game |
+| `assets/ngfix/` | Unity 6 input/quit shim (version.dll proxy), optional borderless work-area window with the render size kept at the window's (PlayerPrefs), optional one-cursor mode (the Mac cursor only, the game's arrow off via IL2CPP), optional bigger audio buffer; adapt per game |
 | `assets/dockfix/` | macOS dylib for the Dock: each game under its app's name/icon, Steam as "Windows Steam" only with a window up, icon click → Steam window, Quit/⌘Q → clean shutdown |
 | `assets/uefix/` | Unreal Engine 5 shim (version.dll proxy patching the shipping exe's imports): ⌘Q, lone Command, borderless work-area window with Slate's position kept right |

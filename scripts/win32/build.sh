@@ -5,6 +5,7 @@
 #   wtool      list [all] | click HWND | shot HWND FILE [0|1|2]   windows, child controls, BM_CLICK
 #   winfo      [HWND]          foreground/focus/capture state, styles, client rect of a window
 #   wclose     HWND            post WM_CLOSE (graceful quit of a game window)
+#   altenter   EXE             Alt+Enter (SendInput) in EXE's Unity window: windowed-mode test
 #   focusprobe [SEC] [CLASS]   log foreground/focus/capture/left-button changes every 100 ms
 #   rawtest                    does Wine deliver raw mouse input (WM_INPUT) to the foreground window?
 #   tcptest                    does GetExtendedTcpTable work and report owning PIDs?
@@ -20,6 +21,7 @@ build() { "$cc" -O2 -D_WIN32_WINNT=0x0A00 -o "$1$suffix.exe" "$1.c" "${@:2}"; ec
 build wtool -luser32 -lgdi32
 build winfo -luser32
 build wclose -luser32
+build altenter -luser32
 build focusprobe -luser32
 build rawtest -luser32
 build tcptest -lws2_32 -liphlpapi

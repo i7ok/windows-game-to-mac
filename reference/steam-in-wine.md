@@ -177,6 +177,14 @@ launcher: when steam.exe exits within 90 s, no steam.exe is left and the line is
 the start, try again after 20 s, 3 tries in all, then tell the user the Mac is too busy. While it
 retries, keep a marker file fresh so that the "Steam is gone" waits of the game launch don't give up.
 
+## Steam feels slow
+First rule out a hung UI thread (above: `TempAppCmdLine` left over, `steamui.txt` quiet). Then the usual
+causes: the web UI renders without the GPU, x86 Chromium under Rosetta, so it is slow by nature; memory
+pressure (an idle Steam holds ~3 GB, mostly compressed; check `memory_pressure` and the top consumers); a
+VPN or network change (reconnects in `connection_log`, CM latency); Spotlight indexing a freshly rebuilt
+bundle (high load for minutes). Advice for the user: don't keep Windows Steam open idle, the game icons
+start it themselves.
+
 ## Overlay
 Disable `gameoverlayrenderer,gameoverlayrenderer64=d`. Its D3D11 hooks can hang games at
 `GfxDevice: creating device client`. Unchecking it in Steam's settings is not enough.

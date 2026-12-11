@@ -29,6 +29,18 @@ Limits: Steam's VGUI dialogs have no child controls, and other processes' surfac
 (PrintWindow/BitBlt), so ask the user for a screenshot. Build the helpers with
 `scripts/win32/build.sh` (`i686` for 32-bit prefixes).
 
+The macOS side needs no permission either (`scripts/mac/`, build with `swiftc -O`):
+- `hittest X Y`: which Cocoa window a click at that point would reach, through
+  `NSWindow.windowNumber(at:belowWindowWithWindowNumber:)`, the call winemac uses (it skips see-through
+  windows). The mouse is not moved. That is how Worms' click-through dialogs were proven.
+- `winlist [owner]`: on-screen windows front to back with owner, pid, layer and bounds
+  (`CGWindowListCopyWindowInfo` without titles).
+
+What the game shows: let the shim dump its own frames (the back buffer at `Present`, or the frame
+texture at `UnlockRect`) as BMP every N seconds behind an env switch, convert with `sips -s format png`
+and look at them. A shim inside the process can also PrintWindow its own dialogs. Screenshots taken
+from outside the process read back black.
+
 Several games of one Windows Steam can be open at once. Anything that sends input or closes a window
 must find that window through its process (`GetWindowThreadProcessId` + the image name, as `altenter`
 does), never as the first window of a class: a test Alt+Enter once landed in the user's other game.
@@ -50,6 +62,9 @@ exe from `/var/folders/.../winetemp-*`. `lsappinfo list` shows how macOS registe
    the kit's `CLAUDE.md`.
 5. Only then ask the user to try. Tell them exactly what to do (click X, press ⌘Q) and what you will
    watch. Watch with a background loop (`run_in_background`) on the log or process, not by polling.
+   Filter the watch to events that need you: the game exiting, window size changes, crashes, the one
+   metric under test (an audio underrun line). Per-battle or per-cursor lines (SetCursor, ShowCursor)
+   wake you every few seconds while the user plays.
 
 ## A slow game: measure, then sample (Worms)
 1. Count calls and time per frame in the shim: the D3D methods (vtable hooks on the device, textures, surfaces)
@@ -68,6 +83,18 @@ exe from `/var/folders/.../winetemp-*`. `lsappinfo list` shows how macOS registe
    GetTickCount per frame) shows up as win32u/ntdll, with the loop's return address. Worms' 10–15 s freezes on
    the CPU's turn were of that kind and went away once frames were fast.
 4. Change one thing and compare in the same scripted run: frames/s, the slowest frame, the sampler's top.
+
+## The Mac gets hot (fanless Air) or the game slows over time
+Give the first verdict from the first sample (thermal state, who loads the GPU and CPU), then refine.
+No sudo needed:
+- Thermal pressure: `NSProcessInfo.thermalState` (nominal/fair/serious/critical; throttling starts at
+  serious).
+- Real power draw on battery: `ioreg` AppleSmartBattery Voltage × Amperage (SMC PSTR under-reads).
+- GPU share per app: deltas of `accumulatedGPUTime` in `ioreg -a -r -c AGXDeviceUserClient`.
+- CPU per process: `ps` / `top`.
+`powermetrics` needs root and on an M1 gives no temperatures, only pressure, power and frequency. If root
+would help, ask for it at the start and run the command in the user's Terminal tab, where they type the
+password. Die temperatures need a small IOHIDEventSystemClient tool (private API), rarely worth the time.
 
 ## Shell pitfalls (Claude's Bash tool runs zsh)
 - `kill $pids` with several pids fails ("illegal pid"). Use `${=pids}` or a bash script.

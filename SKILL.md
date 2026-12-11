@@ -38,6 +38,12 @@ them, build them from `reference/app-bundle.md` and `reference/steam-in-wine.md`
   the phone, clicking a dialog you can't reach, playing to test.
 - Announce every launch that will put windows on the user's screen. Prefer background or windowed tests.
   Never drive the real mouse while they are at the computer.
+- Before a launch that shows windows or sends input, check whether the user is in a Wine game (another
+  kit's or the shared Steam's process; Wine puts the Windows path first in argv, so match `^[a-z]:\\`).
+  If they are, do the windowless work first and wait in the background for it to exit. Every test
+  launch ends by itself: the script quits the game (Alt+Q through Wine, then a timeout), and you
+  confirm that no process of the prefix is left. A test game that never became active can sit over the
+  screen while the user's ⌘Q goes to another app.
 - When the user asks to close the game or Steam, do it right away and gracefully (`wclose`, `--stop`),
   then report.
 - Give short progress notes during long steps (Steam updates take minutes). Say plainly what is
@@ -73,6 +79,10 @@ Never `kill -9` a logged-in Steam. The game copied from the PC plus its `appmani
 the download.
 
 ### 4. Make the game behave
+- First, before anything else: ⌘Q that always quits and a window that doesn't take the screen. A game
+  that grabs the whole screen without a working ⌘Q makes the Mac unusable. Default window: borderless
+  over the work area (below the menu bar, above the Dock), not fullscreen. Until both work, fix nothing
+  else and don't hand the game to the user (`reference/input-window-quit.md`).
 - Graphics: D3D11 → DXMT in the Wine tree (both arches). Check the game log for the D3D device line.
 - Videos: GStreamer. A black screen after the logos means video decode.
 - Unity: `reference/unity.md`. Unity 6 needs the ngfix shim for clicks and scroll (`assets/ngfix/`).
@@ -161,6 +171,7 @@ after the stand-in passes, and tell them exactly what to do while a background l
 | `scripts/win32/*.c` + `build.sh` (+ prebuilt x86_64 `.exe`) | Win32 helpers: wtool, winfo, wclose, altenter (windowed-mode test in a given exe's Unity window), focusprobe, rawtest, tcptest, ptrtest; steamui, fakesteam (hung-Steam tests) |
 | `scripts/pe/*.py` | PE analysis: imports, exports, IAT slot names, call sites of an import, string xrefs (run with `python3 -I`); `exe_icon.py` pulls the exe's icon as PNG |
 | `scripts/il2cpp/*.py` | Unity IL2CPP code map from global-metadata.dat v31 + GameAssembly.dll: types, fields, methods with addresses (`meta.py`), direct callers of a method (`callers.py`), disassembly with named calls and decoded string literals (`dis.py`), code using a method as a delegate, an inlined icall or any address (`refs.py`) |
+| `scripts/mac/*.swift` | macOS side, no Screen Recording needed: `hittest` (which window a click at a point reaches), `winlist` (on-screen windows with owner, pid, layer, bounds); build with `swiftc -O` |
 | `scripts/wine/appwine` | Run a helper with a wrapped game's own Wine and prefix |
 | `scripts/wine/patch_nsiproxy.sh` | The Steam transport fix for WineCX 24.0.7_7 |
 | `assets/dllproxy/` | Full forwarder for an app-local proxy DLL: `gen_forwarder.py` (export list → jump thunks + .def), `forward.c` (fills them from the system DLL) |

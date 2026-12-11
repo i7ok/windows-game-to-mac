@@ -14,13 +14,13 @@ grew out of real ports:
 In Claude Code 2.1.275 or later:
 
 ```
-/plugin install windows-game-to-mac --marketplace i7ok/Macdows-skills
+/plugin install windows-game-to-mac --marketplace i7ok/windows-game-to-mac
 ```
 
 Or in two steps, which works in any version:
 
 ```
-/plugin marketplace add i7ok/Macdows-skills
+/plugin marketplace add i7ok/windows-game-to-mac
 /plugin install windows-game-to-mac@macdows
 ```
 
@@ -58,6 +58,7 @@ and `reference/steam-in-wine.md`.
 | `scripts/win32/` | Win32 diagnostic helpers that run inside Wine: windows, focus, input, TCP tables (sources and prebuilt `.exe`) |
 | `scripts/pe/` | Python tools for Windows binaries (imports, exports, call sites, string references, the exe's icon) |
 | `scripts/il2cpp/` | Python tools for Unity IL2CPP games: classes, fields and methods with their code addresses, callers, disassembly |
+| `scripts/mac/` | Swift tools for the macOS side without Screen Recording: which window a click reaches, the on-screen window list |
 | `scripts/wine/` | Running the helpers in a game's Wine environment; the `nsiproxy.so` patch for Steam |
 | `assets/ngfix/` | Input shim for Unity 6 games (clicks, scrolling, ⌘Q; optional work-area window and one-cursor mode) |
 | `assets/dllproxy/` | Generator of a full forwarder for a proxy DLL, for games without a small DLL to hook into |
@@ -70,3 +71,9 @@ The skill lives at the repository root: `SKILL.md` and the folders next to it. T
 is `~/Macdows/.claude/skills/windows-game-to-mac`, where it is a project skill of the `~/Macdows` folder.
 After editing, commit and `git push`. The manifest has no `version` field, so every commit becomes a new
 version for everyone who updates the marketplace.
+
+Several sessions (one per game) often edit the working copy at the same time. Stage only your own hunks
+(`git add -p <file>`), leave other sessions' uncommitted changes alone or commit them only with that
+session's agreement, and `git pull --rebase` before pushing. Push a finding only after it was verified in
+the game; until then keep it uncommitted and say so in the kit's `CLAUDE.md`. The repository is public:
+no personal data, no names of the user's other files.

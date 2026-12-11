@@ -46,6 +46,10 @@ was found.
   system arrow over the game. A borderless window over the **work area** (`GetMonitorInfo rcWork`: below the menu
   bar, above the Dock) avoids it and behaves like a normal Mac window (FoD's "fullscreen" under Wine).
   `CaptureDisplaysForFullscreen=y` (Mac Driver key) would capture the displays instead; not tried.
+- Games with topmost windows (Worms' battle window `Worms2` is `WS_EX_TOPMOST`): winemac keeps such windows
+  floating above other apps even while the game is inactive, so ⌘Tab seems to do nothing.
+  `HKCU\Software\Wine\Mac Driver\WindowsFloatWhenInactive=none` (a prefix tweak in the launcher) drops them to
+  the normal level when the game is not frontmost. Worms keeps it as a safety net next to its other fixes.
 - Read how the game places its windows before choosing a fix. If its windowed mode moves the window to
   `(max(x, rcWork.left), max(y, rcWork.top))` (DoW DE's Platform.dll), the work-area window is simply that
   mode at the work-area size without a frame: ask for windowed mode and the size through the game's own
